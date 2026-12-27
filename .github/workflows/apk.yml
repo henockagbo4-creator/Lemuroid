@@ -52,11 +52,17 @@ jobs:
 
           m=A/'src/main/AndroidManifest.xml'
           s=m.read_text()
-          pat=re.compile(r'(MainActivity"\s+android:exported="true")>\s*<intent-filter>.*?</intent-filter>\s*</activity>',re.S)
-          assert pat.search(s),'MainActivity introuvable'
-          s=pat.sub(lambda x:x.group(1)+''' />
-
-                  <activity
+          main=None
+          for blk in re.findall(r'<activity\b[^>]*?(?<!/)>.*?</activity>',s,re.S):
+              for f in re.findall(r'<intent-filter\b.*?</intent-filter>',blk,re.S):
+                  if 'android.intent.category.LAUNCHER"' in f and not main:
+                      main=re.search(r'android:name\s*=\s*"([^"]+)"',blk).group(1)
+                      s=s.replace(blk,blk.replace(f,''),1)
+          if not main:
+              print(s); raise SystemExit('Aucune activité de lancement trouvée : ce fork est différent du Lemuroid officiel')
+          if main.startswith('.'): main='com.swordfish.lemuroid'+main
+          print('Activité principale :',main)
+          s=s.replace('</application>','''    <activity
                       android:name="com.swordfish.lemuroid.app.PhilIntroActivity"
                       android:exported="true"
                       android:configChanges="orientation|screenSize|screenLayout|smallestScreenSize"
@@ -65,7 +71,8 @@ jobs:
                           <action android:name="android.intent.action.MAIN" />
                           <category android:name="android.intent.category.LAUNCHER" />
                       </intent-filter>
-                  </activity>''',s,count=1)
+                  </activity>
+              </application>''',1)
           m.write_text(s)
 
           (A/'src/main/java/com/swordfish/lemuroid/app/PhilIntroActivity.kt').write_text('''package com.swordfish.lemuroid.app
@@ -81,13 +88,12 @@ jobs:
           import android.view.View
           import android.widget.LinearLayout
           import android.widget.TextView
-          import com.swordfish.lemuroid.app.mobile.feature.main.MainActivity
 
           class PhilIntroActivity : Activity() {
               private val handler = Handler(Looper.getMainLooper())
               private val next =
                   Runnable {
-                      startActivity(Intent(this, MainActivity::class.java))
+                      startActivity(Intent(this, PHIL_MAIN::class.java))
                       finish()
                   }
 
@@ -148,7 +154,7 @@ jobs:
                   super.onPause()
               }
           }
-          ''')
+          '''.replace('PHIL_MAIN',main))
           P.Path('PHILPLAY.md').write_text("PhilPlay est une version modifiée de Lemuroid (Swordfish90), sous licence GPL-3.0.\nModifications (décembre 2026) : nom, identifiant, icône et intro. Voir .github/workflows/apk.yml.\n")
           print('PhilPlay : modifications appliquées')
           PY
