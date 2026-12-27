@@ -6,6 +6,8 @@ jobs:
     steps:
       - uses: actions/checkout@v4
         with:
+          repository: Swordfish90/Lemuroid
+          ref: f101c0d55c52461ae956c6b7680b88092a8a92cb
           submodules: recursive
           lfs: true
       - uses: actions/setup-java@v4
