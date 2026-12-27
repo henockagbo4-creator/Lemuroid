@@ -1,0 +1,160 @@
+name: PhilPlay APK
+on: workflow_dispatch
+jobs:
+  build:
+    runs-on: ubuntu-latest
+    steps:
+      - uses: actions/checkout@v4
+        with:
+          submodules: recursive
+          lfs: true
+      - uses: actions/setup-java@v4
+        with:
+          distribution: temurin
+          java-version: '17'
+      - name: Transformer en PhilPlay
+        run: |
+          python3 - <<'PY'
+          import re,glob,zlib,struct,pathlib as P
+          A=P.Path('lemuroid-app'); R=A/'src/main/res'
+          def sub(f,old,new):
+              s=f.read_text(); assert old in s,f'Introuvable dans {f} : {old}'; f.write_text(s.replace(old,new,1))
+
+          g=A/'build.gradle.kts'
+          sub(g,'applicationId = "com.swordfish.lemuroid"','applicationId = "com.philtech.philplay"')
+          sub(g,'"lemuroid_name", "Lemuroid"','"lemuroid_name", "PhilPlay"')
+          sub(g,'"lemuroid_name", "LemuroiDebug"','"lemuroid_name", "PhilPlay"')
+          for f in R.glob('values*/strings.xml'):
+              f.write_text(f.read_text().replace('Lemuroid','PhilPlay'))
+
+          icon='''<vector xmlns:android="http://schemas.android.com/apk/res/android" android:width="108dp" android:height="108dp" android:viewportWidth="108" android:viewportHeight="108">
+            <path android:strokeColor="#F2B01E" android:strokeWidth="5" android:pathData="M54,27a27,27 0,1 0,0.1 0z"/>
+            <path android:fillColor="#FFFFFF" android:pathData="M46,41L68,54L46,67z"/>
+          </vector>
+          '''
+          for n in ('lemuroid_launcher_foreground','lemuroid_launcher_monochrome'):
+              for f in R.glob('drawable*/'+n+'.*'): f.unlink()
+              (R/'drawable'/(n+'.xml')).write_text(icon)
+          (R/'values/lemuroid_launcher_background.xml').write_text('<?xml version="1.0" encoding="utf-8"?>\n<resources>\n    <color name="lemuroid_launcher_background">#1B1030</color>\n</resources>\n')
+          def png(n):
+              def px(x,y):
+                  u,v=x/n*2-1,y/n*2-1; d=(u*u+v*v)**.5
+                  if d>.98: return (0,0,0,0)
+                  if -.22<u<.36 and abs(v)<(.36-u)*.6: return (255,255,255,255)
+                  if .58<d<.70: return (242,176,30,255)
+                  return (27,16,48,255)
+              raw=b''.join(b'\0'+bytes(c for x in range(n) for c in px(x,y)) for y in range(n))
+              ch=lambda t,d: struct.pack('>I',len(d))+t+d+struct.pack('>I',zlib.crc32(t+d))
+              return b'\x89PNG\r\n\x1a\n'+ch(b'IHDR',struct.pack('>2I5B',n,n,8,6,0,0,0))+ch(b'IDAT',zlib.compress(raw))+ch(b'IEND',b'')
+          for d,n in dict(mdpi=48,hdpi=72,xhdpi=96,xxhdpi=144,xxxhdpi=192).items():
+              for f in ('lemuroid_launcher.png','lemuroid_launcher_round.png'):
+                  (R/f'mipmap-{d}'/f).write_bytes(png(n))
+
+          m=A/'src/main/AndroidManifest.xml'
+          s=m.read_text()
+          pat=re.compile(r'(MainActivity"\s+android:exported="true")>\s*<intent-filter>.*?</intent-filter>\s*</activity>',re.S)
+          assert pat.search(s),'MainActivity introuvable'
+          s=pat.sub(lambda x:x.group(1)+''' />
+
+                  <activity
+                      android:name="com.swordfish.lemuroid.app.PhilIntroActivity"
+                      android:exported="true"
+                      android:configChanges="orientation|screenSize|screenLayout|smallestScreenSize"
+                      android:theme="@android:style/Theme.Black.NoTitleBar.Fullscreen">
+                      <intent-filter>
+                          <action android:name="android.intent.action.MAIN" />
+                          <category android:name="android.intent.category.LAUNCHER" />
+                      </intent-filter>
+                  </activity>''',s,count=1)
+          m.write_text(s)
+
+          (A/'src/main/java/com/swordfish/lemuroid/app/PhilIntroActivity.kt').write_text('''package com.swordfish.lemuroid.app
+
+          import android.app.Activity
+          import android.content.Intent
+          import android.graphics.Color
+          import android.graphics.drawable.GradientDrawable
+          import android.os.Bundle
+          import android.os.Handler
+          import android.os.Looper
+          import android.view.Gravity
+          import android.view.View
+          import android.widget.LinearLayout
+          import android.widget.TextView
+          import com.swordfish.lemuroid.app.mobile.feature.main.MainActivity
+
+          class PhilIntroActivity : Activity() {
+              private val handler = Handler(Looper.getMainLooper())
+              private val next =
+                  Runnable {
+                      startActivity(Intent(this, MainActivity::class.java))
+                      finish()
+                  }
+
+              override fun onCreate(savedInstanceState: Bundle?) {
+                  super.onCreate(savedInstanceState)
+                  val size = (96 * resources.displayMetrics.density).toInt()
+                  val ring =
+                      View(this).apply {
+                          background =
+                              GradientDrawable().apply {
+                                  shape = GradientDrawable.OVAL
+                                  setStroke(size / 16, Color.parseColor("#F2B01E"))
+                              }
+                          alpha = 0f
+                          scaleX = 0.3f
+                          scaleY = 0.3f
+                      }
+                  val title = label("PhilPlay", 48f, Color.WHITE)
+                  val credit = label("par Philtech \\u00b7 bas\\u00e9 sur Lemuroid (GPL-3.0)", 13f, Color.LTGRAY)
+                  val root =
+                      LinearLayout(this).apply {
+                          orientation = LinearLayout.VERTICAL
+                          gravity = Gravity.CENTER
+                          setBackgroundColor(Color.parseColor("#05060B"))
+                          addView(ring, LinearLayout.LayoutParams(size, size))
+                          addView(title)
+                          addView(credit)
+                          setOnClickListener {
+                              handler.removeCallbacks(next)
+                              next.run()
+                          }
+                      }
+                  setContentView(root)
+                  ring.animate().alpha(1f).scaleX(1f).scaleY(1f).rotation(360f).setDuration(1400).start()
+                  title.animate().alpha(1f).setStartDelay(900).setDuration(900).start()
+                  credit.animate().alpha(1f).setStartDelay(1600).setDuration(900).start()
+              }
+
+              private fun label(
+                  value: String,
+                  sizeSp: Float,
+                  color: Int,
+              ) = TextView(this).apply {
+                  text = value
+                  textSize = sizeSp
+                  gravity = Gravity.CENTER
+                  setTextColor(color)
+                  alpha = 0f
+              }
+
+              override fun onResume() {
+                  super.onResume()
+                  handler.postDelayed(next, 3200)
+              }
+
+              override fun onPause() {
+                  handler.removeCallbacks(next)
+                  super.onPause()
+              }
+          }
+          ''')
+          P.Path('PHILPLAY.md').write_text("PhilPlay est une version modifiée de Lemuroid (Swordfish90), sous licence GPL-3.0.\nModifications (décembre 2026) : nom, identifiant, icône et intro. Voir .github/workflows/apk.yml.\n")
+          print('PhilPlay : modifications appliquées')
+          PY
+      - run: chmod +x gradlew
+      - run: ./gradlew :lemuroid-app:assembleFreeBundleDebug
+      - uses: actions/upload-artifact@v4
+        with:
+          name: philplay-apk
+          path: lemuroid-app/build/outputs/apk/freeBundle/debug/*.apk
