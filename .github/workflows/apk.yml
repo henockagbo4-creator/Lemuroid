@@ -159,6 +159,229 @@ jobs:
           '''.replace('PHIL_MAIN',main))
           P.Path('PHILPLAY.md').write_text("PhilPlay est une version modifiée de Lemuroid (Swordfish90), sous licence GPL-3.0.\nModifications (décembre 2026) : nom, identifiant, icône et intro. Voir .github/workflows/apk.yml.\n")
           print('PhilPlay : modifications appliquées')
+
+          # --- Accueil console PhilPlay ---
+          j=A/'src/main/java/com/swordfish/lemuroid/app'
+          intro=j/'PhilIntroActivity.kt'
+          sub(intro,main+'::class.java','PhilHomeActivity::class.java')
+          (j/'PhilHomeActivity.kt').write_text(r'''package com.swordfish.lemuroid.app
+
+          import android.annotation.SuppressLint
+          import android.app.Activity
+          import android.content.Intent
+          import android.database.sqlite.SQLiteDatabase
+          import android.net.Uri
+          import android.os.Bundle
+          import android.view.KeyEvent
+          import android.view.View
+          import android.webkit.JavascriptInterface
+          import android.webkit.WebView
+          import android.webkit.WebViewClient
+          import com.swordfish.lemuroid.app.shared.game.ExternalGameLauncherActivity
+          import com.swordfish.lemuroid.lib.library.db.RetrogradeDatabase
+          import org.json.JSONArray
+          import org.json.JSONObject
+
+          class PhilHomeActivity : Activity() {
+              private lateinit var web: WebView
+
+              @SuppressLint("SetJavaScriptEnabled")
+              override fun onCreate(savedInstanceState: Bundle?) {
+                  super.onCreate(savedInstanceState)
+                  web = WebView(this)
+                  web.settings.javaScriptEnabled = true
+                  web.settings.domStorageEnabled = true
+                  web.webViewClient = WebViewClient()
+                  web.addJavascriptInterface(Bridge(), "Phil")
+                  setContentView(web)
+                  web.loadUrl("file:///android_asset/phil/home.html")
+              }
+
+              override fun onResume() {
+                  super.onResume()
+                  web.evaluateJavascript("window.refresh && refresh()", null)
+              }
+
+              @Suppress("DEPRECATION")
+              override fun onWindowFocusChanged(hasFocus: Boolean) {
+                  super.onWindowFocusChanged(hasFocus)
+                  if (hasFocus) {
+                      window.decorView.systemUiVisibility =
+                          View.SYSTEM_UI_FLAG_FULLSCREEN or
+                          View.SYSTEM_UI_FLAG_HIDE_NAVIGATION or
+                          View.SYSTEM_UI_FLAG_IMMERSIVE_STICKY
+                  }
+              }
+
+              override fun dispatchKeyEvent(event: KeyEvent): Boolean {
+                  val key =
+                      when (event.keyCode) {
+                          KeyEvent.KEYCODE_DPAD_LEFT -> "left"
+                          KeyEvent.KEYCODE_DPAD_UP -> "up"
+                          KeyEvent.KEYCODE_DPAD_DOWN -> "down"
+                          KeyEvent.KEYCODE_BUTTON_B -> "b"
+                          KeyEvent.KEYCODE_BUTTON_X -> "x"
+                          KeyEvent.KEYCODE_BUTTON_L1 -> "l"
+                          KeyEvent.KEYCODE_BUTTON_R1 -> "r"
+                          KeyEvent.KEYCODE_BUTTON_START -> "start"
+                          KeyEvent.KEYCODE_BUTTON_SELECT -> "select"
+                          KeyEvent.KEYCODE_DPAD_RIGHT -> "right"
+                          KeyEvent.KEYCODE_BUTTON_A, KeyEvent.KEYCODE_DPAD_CENTER -> "a"
+                          KeyEvent.KEYCODE_BUTTON_Y -> "y"
+                          else -> return super.dispatchKeyEvent(event)
+                      }
+                  if (event.action == KeyEvent.ACTION_DOWN) web.evaluateJavascript("key('$key')", null)
+                  return true
+              }
+
+              private fun readGames(): String {
+                  val result = JSONArray()
+                  val file = getDatabasePath(RetrogradeDatabase.DB_NAME)
+                  if (!file.exists()) return result.toString()
+                  try {
+                      val flags = SQLiteDatabase.OPEN_READWRITE or SQLiteDatabase.ENABLE_WRITE_AHEAD_LOGGING
+                      SQLiteDatabase.openDatabase(file.path, null, flags).use { db ->
+                          val query =
+                              "SELECT id, title, systemId, coverFrontUrl FROM games " +
+                                  "ORDER BY lastPlayedAt DESC, title LIMIT 200"
+                          db.rawQuery(query, null).use { c ->
+                              while (c.moveToNext()) {
+                                  result.put(
+                                      JSONObject()
+                                          .put("id", c.getInt(0))
+                                          .put("title", c.getString(1))
+                                          .put("system", c.getString(2))
+                                          .put("cover", c.getString(3) ?: ""),
+                                  )
+                              }
+                          }
+                      }
+                  } catch (e: Exception) {
+                      android.util.Log.w("PhilPlay", "Lecture de la bibliotheque impossible", e)
+                  }
+                  return result.toString()
+              }
+
+              private inner class Bridge {
+                  @JavascriptInterface
+                  fun games(): String = readGames()
+
+                  @JavascriptInterface
+                  fun play(id: Int) {
+                      runOnUiThread {
+                          val uri = Uri.parse("lemuroid://$packageName/play-game/id/$id")
+                          startActivity(
+                              Intent(Intent.ACTION_VIEW, uri, this@PhilHomeActivity, ExternalGameLauncherActivity::class.java),
+                          )
+                      }
+                  }
+
+                  @JavascriptInterface
+                  fun library() {
+                      runOnUiThread { startActivity(Intent(this@PhilHomeActivity, PHIL_MAIN::class.java)) }
+                  }
+              }
+          }
+          '''.replace('PHIL_MAIN',main))
+
+          (A/'src/main/assets/phil').mkdir(parents=True,exist_ok=True)
+          (A/'src/main/assets/phil/home.html').write_text(r'''<!doctype html>
+          <html lang="fr"><head><meta charset="utf-8">
+          <meta name="viewport" content="width=device-width,initial-scale=1">
+          <style>
+          html,body{margin:0;height:100%;overflow:hidden;background:#0b0a1c;color:#fff;font-family:sans-serif;font-weight:300;user-select:none}
+          #scene{position:fixed;inset:0;background:radial-gradient(90% 100% at 75% 70%,var(--c,#5a2340),#0b0a1c);transition:background .4s}
+          #art{position:fixed;right:44vh;bottom:14vh;height:30vh;max-width:40vh;object-fit:contain;filter:drop-shadow(0 16px 24px #000a)}
+          #top{position:relative;display:flex;gap:16px;padding:3vh 6vw;font-size:4vh}
+          #brand{margin-right:auto;letter-spacing:3px;color:#ffd98a}
+          #row{position:relative;display:flex;gap:3px;align-items:flex-start;height:40vh;padding-left:44vh;transition:transform .25s}
+          .t{flex:none;width:20vh;height:20vh;background:#2a2350 center/cover;display:flex;flex-direction:column;justify-content:flex-end;font-size:2.8vh;overflow:hidden}
+          .t span{background:#0009;padding:3px 5px;white-space:nowrap;overflow:hidden}
+          .t.sel{width:34vh;height:40vh;outline:2px solid #fff;outline-offset:-2px;box-shadow:0 10px 30px #000a}
+          .t.sel::after{content:attr(data-act);border-top:1px solid #fff;background:#000a;text-align:center;font-size:4vh;padding:1.5vh}
+          #words{position:fixed;left:44vh;top:60vh;width:80vh}
+          #name{font-size:7vh;margin:0;font-weight:200}#sub{margin:0;font-size:3.5vh;opacity:.8}
+          button,#stick{position:fixed;border:1.5px solid #fff9;background:#0005;color:#fff;padding:0;touch-action:none}
+          button:active{background:#fff5}
+          .sh{top:14vh;width:24vh;height:9vh;border-radius:5vh 1vh 1vh 1vh;font-size:4vh}
+          .dp{width:12vh;height:12vh;border-radius:2vh;font-size:4vh}
+          .fc{width:14vh;height:14vh;border-radius:50%;font-size:6vh}
+          .st{bottom:3vh;width:22vh;height:9vh;border-radius:1vh;font-size:3.5vh}
+          #stick{left:9vh;bottom:2vh;width:26vh;height:26vh;border-radius:50%}
+          #stick i{position:absolute;left:6vh;top:6vh;width:14vh;height:14vh;border-radius:50%;border:1.5px solid #fff9}
+          </style></head><body>
+          <div id="scene"></div><img id="art" alt="">
+          <div id="top"><span id="brand">PhilPlay</span><span id="count"></span><span id="clock"></span></div>
+          <div id="row"></div>
+          <div id="words"><h1 id="name"></h1><p id="sub"></p></div>
+          <button class="sh" data-k="l" style="left:3vh">L</button><button class="sh" data-k="r" style="right:3vh">R</button>
+          <button class="dp" data-k="up" style="left:16vh;top:27vh">&#9650;</button><button class="dp" data-k="left" style="left:3vh;top:40vh">&#9664;</button><button class="dp" data-k="right" style="left:29vh;top:40vh">&#9654;</button><button class="dp" data-k="down" style="left:16vh;top:53vh">&#9660;</button>
+          <div id="stick"><i></i></div>
+          <button class="fc" data-k="y" style="right:17vh;bottom:31vh">Y</button><button class="fc" data-k="x" style="right:30vh;bottom:18vh">X</button><button class="fc" data-k="b" style="right:4vh;bottom:18vh">B</button><button class="fc" data-k="a" style="right:17vh;bottom:5vh">A</button>
+          <button class="st" data-k="select" style="left:calc(50% - 25vh)">SELECT</button><button class="st" data-k="start" style="left:calc(50% + 3vh)">START</button>
+          <script>
+          const $=i=>document.getElementById(i);
+          const names={psx:'PlayStation',psp:'PSP',nes:'NES',snes:'Super Nintendo',gb:'Game Boy',gbc:'Game Boy Color',gba:'Game Boy Advance',md:'Mega Drive',n64:'Nintendo 64',nds:'Nintendo DS'};
+          const hues=['#8a5a1c','#9a2530','#14705a','#14578c','#3d2f8f'];
+          let list=[],sel=0;
+          function refresh(){
+            const old=list[sel]&&list[sel].id;
+            let games=[];try{games=JSON.parse(window.Phil?Phil.games():'[]')}catch(e){}
+            list=games.concat([{id:0,title:'Bibliothèque',system:'',cover:''}]);
+            const i=list.findIndex(g=>g.id===old);sel=i<0?0:i;
+            $('count').textContent=games.length+' jeu(x)';
+            $('row').textContent='';
+            list.forEach(g=>{const d=document.createElement('div'),s=document.createElement('span');
+              d.className='t';d.dataset.act=g.id?'Jouer':'Ouvrir';
+              if(g.cover)d.style.backgroundImage='url("'+encodeURI(decodeURI(g.cover))+'")';
+              s.textContent=g.title;d.append(s);$('row').append(d)});
+            pick(sel);
+          }
+          function pick(i){
+            sel=(i+list.length)%list.length;const g=list[sel];
+            [...$('row').children].forEach((c,n)=>c.classList.toggle('sel',n===sel));
+            const w=$('row').children[0];
+            const step=window.innerHeight*.2+3;
+            $('row').style.transform='translateX('+(-step*Math.max(0,sel-1))+'px)';
+            $('name').textContent=g.title;
+            $('sub').textContent=g.id?(names[g.system]||g.system.toUpperCase()):(list.length>1?'Ajouter des jeux et réglages':'Aucun jeu : ouvre la bibliothèque avec A');
+            $('art').hidden=!g.cover;if(g.cover)$('art').src=g.cover;
+            document.body.style.setProperty('--c',hues[sel%hues.length]);
+          }
+          function key(k){
+            navigator.vibrate&&navigator.vibrate(10);
+            if(k==='left'||k==='up'||k==='l')pick(sel-1);
+            else if(k==='right'||k==='down'||k==='r')pick(sel+1);
+            else if(k==='b')pick(0);
+            else if(k==='x'||k==='y'||k==='select'){window.Phil&&Phil.library()}
+            else if(k==='a'||k==='start'){const g=list[sel];window.Phil&&(g.id?Phil.play(g.id):Phil.library())}
+          }
+          document.querySelectorAll('button').forEach(b=>b.onpointerdown=e=>{e.preventDefault();key(b.dataset.k)});
+          const st=$('stick'),knob=st.firstElementChild;let dir='',rep;
+          function move(e){const r=st.getBoundingClientRect(),x=e.clientX-r.left-r.width/2,y=e.clientY-r.top-r.height/2,d=Math.hypot(x,y),m=Math.min(d,r.width*.25)/(d||1);
+            knob.style.transform='translate('+x*m+'px,'+y*m+'px)';
+            const n=d<r.width*.2?'':Math.abs(x)>Math.abs(y)?(x>0?'right':'left'):(y>0?'down':'up');
+            if(n!==dir){dir=n;clearInterval(rep);if(n){key(n);rep=setInterval(()=>key(n),350)}}}
+          function stop(){clearInterval(rep);dir='';knob.style.transform=''}
+          st.onpointerdown=e=>{st.setPointerCapture(e.pointerId);move(e)};st.onpointermove=e=>{if(e.buttons)move(e)};
+          st.onpointerup=st.onpointercancel=stop;window.onblur=stop;
+          const tick=()=>$('clock').textContent=new Date().toLocaleTimeString('fr',{hour:'2-digit',minute:'2-digit'});
+          tick();setInterval(tick,15000);refresh();
+          </script></body></html>
+          ''')
+
+          s=m.read_text()
+          s=s.replace('android:name="com.swordfish.lemuroid.app.PhilIntroActivity"','android:name="com.swordfish.lemuroid.app.PhilIntroActivity"\n            android:screenOrientation="sensorLandscape"',1)
+          s=s.replace('</application>','''    <activity
+                      android:name="com.swordfish.lemuroid.app.PhilHomeActivity"
+                      android:exported="false"
+                      android:screenOrientation="sensorLandscape"
+                      android:configChanges="orientation|screenSize|screenLayout|smallestScreenSize|keyboardHidden"
+                      android:theme="@android:style/Theme.Black.NoTitleBar.Fullscreen" />
+              </application>''',1)
+          m.write_text(s)
+          P.Path('PHILPLAY.md').write_text("PhilPlay est une version modifiée de Lemuroid (Swordfish90), sous licence GPL-3.0.\nModifications (décembre 2026) : nom, identifiant, icône, intro et accueil. Voir .github/workflows/apk.yml.\n")
+          print('PhilPlay : accueil ajouté')
           PY
       - run: chmod +x gradlew
       - run: ./gradlew :lemuroid-app:assembleFreeBundleDebug
